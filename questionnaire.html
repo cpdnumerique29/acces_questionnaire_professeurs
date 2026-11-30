@@ -2678,50 +2678,68 @@ var qrcode = function() {
 }));
 </script>
 <style>
-  :root { --bleu:#000091; --bleu-fonce:#1212ff; --gris:#666; --bord:#d9d9e3; --fond:#f6f6fb; }
+  :root { --bleu:#000091; --gris:#6b6b78; --bord:#dcdce4; --fond:#f4f4f5; --texte:#1b1b2b; }
   * { box-sizing: border-box; }
-  html, body { margin:0; padding:0; height:100%; }
-  body { font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color:#161616; background:#fff; font-size:14px; }
-  .wrap { padding:14px 16px 20px; max-width:1100px; margin:0 auto; }
-  h1 { font-size:16px; margin:0 0 4px; color:var(--bleu); }
-  .sub { color:var(--gris); margin:0 0 12px; font-size:13px; }
-  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
-  button { font:inherit; cursor:pointer; border-radius:4px; padding:8px 14px; border:1px solid var(--bleu); background:#fff; color:var(--bleu); }
-  button.primary { background:var(--bleu); color:#fff; font-weight:600; }
-  button:hover:not(:disabled) { filter:brightness(1.12); }
+  html, body { margin:0; padding:0; min-height:100%; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif; color:var(--texte); background:var(--fond); font-size:14px; }
+  .page { padding:18px 22px 26px; max-width:1180px; margin:0 auto; }
+  h1 { font-size:19px; line-height:1.25; margin:0 0 6px; font-weight:700; color:var(--texte); }
+  .sub { color:var(--gris); margin:0 0 16px; font-size:14px; line-height:1.4; max-width:760px; }
+
+  .barre { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:14px; }
+  .barre .gauche { display:flex; flex-wrap:wrap; gap:8px; }
+  button { font:inherit; cursor:pointer; border-radius:4px; padding:9px 16px; line-height:1.2; }
+  button.primaire { background:var(--bleu); color:#fff; border:1px solid var(--bleu); font-weight:600; }
+  button.secondaire { background:#fff; color:var(--bleu); border:1px solid var(--bleu); font-weight:600; }
+  button.neutre { background:#fff; color:var(--texte); border:1px solid var(--bord); }
+  button:hover:not(:disabled) { filter:brightness(1.1); }
   button:disabled { opacity:.45; cursor:not-allowed; }
-  select { font:inherit; padding:7px 8px; border:1px solid var(--bord); border-radius:4px; max-width:100%; }
-  .infos { display:grid; grid-template-columns:max-content 1fr; gap:4px 12px; background:var(--fond); border:1px solid var(--bord); border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:13px; }
-  .infos dt { color:var(--gris); }
-  .infos dd { margin:0; word-break:break-all; font-weight:600; }
-  .infos dd.vide { color:#b34000; font-weight:400; font-style:italic; }
-  .msg { padding:9px 12px; border-radius:6px; margin-bottom:10px; font-size:13px; }
+
+  .cartes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px; }
+  .carte { background:#fff; border:1px solid var(--bord); border-radius:6px; padding:9px 12px 10px; min-width:0; }
+  .carte .lib { font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--gris); margin-bottom:3px; }
+  .carte .val { font-size:15px; font-weight:600; word-break:break-word; line-height:1.35; }
+  .carte .val.vide { color:#b34000; font-weight:400; font-style:italic; }
+
+  .choix { margin-bottom:12px; }
+  select { font:inherit; padding:7px 8px; border:1px solid var(--bord); border-radius:4px; background:#fff; max-width:100%; }
+
+  .msg { padding:9px 12px; border-radius:6px; margin-bottom:10px; font-size:13px; line-height:1.4; }
   .msg.warn { background:#fff4e5; border:1px solid #f3c37c; color:#6b3b00; }
   .msg.err { background:#fdecec; border:1px solid #f1a1a1; color:#8a1111; }
-  .msg.ok { background:#e8f5ec; border:1px solid #9bd1ab; color:#14502a; }
-  .preview { border:1px solid var(--bord); box-shadow:0 1px 4px rgba(0,0,0,.12); background:#fff; }
-  .preview svg { display:block; width:100%; height:auto; }
-  .legende { color:var(--gris); font-size:12px; margin:6px 0 0; }
+
+  .feuille { background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.18); }
+  .feuille svg { display:block; width:100%; height:auto; }
+  .legende { color:var(--gris); font-size:13px; margin:8px 0 0; }
+  .feuille:empty { display:none; }
+  .feuille:empty + .legende { display:none; }
   .cache { display:none !important; }
+  @media (max-width:640px) { .cartes { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>Invitation à l'enquête « Auto-évaluation de l'école : questionnaire professeurs »</h1>
-  <p class="sub">Génère un PDF (A4 paysage, 2 exemplaires à découper) avec le lien et le QR code du formulaire.</p>
+<div class="page">
+  <h1>Invitation des professeurs – Auto-évaluation de l’école</h1>
+  <p class="sub">Feuille A4 paysage à découper : 2 invitations pour les professeurs des écoles, avec lien et QR code du questionnaire.</p>
 
   <div id="msgs"></div>
 
-  <div class="bar">
-    <select id="choixLigne" class="cache" aria-label="Choisir l'école"></select>
-    <button id="btnTelecharger" class="primary" type="button">⬇ Télécharger le PDF</button>
-    <button id="btnOuvrir" type="button">Ouvrir dans un nouvel onglet</button>
+  <div class="barre">
+    <div class="gauche">
+      <button id="btnTelecharger" class="primaire" type="button">Télécharger le PDF</button>
+      <button id="btnOuvrir" class="secondaire" type="button">Ouvrir dans un nouvel onglet</button>
+    </div>
+    <button id="btnActualiser" class="neutre" type="button">↻ Actualiser</button>
   </div>
 
-  <dl class="infos" id="infos"></dl>
+  <div class="choix cache" id="blocChoix">
+    <select id="choixLigne" aria-label="Choisir l'école"></select>
+  </div>
 
-  <div class="preview" id="apercu" aria-label="Aperçu du PDF"></div>
-  <p class="legende">Aperçu : le PDF contient deux exemplaires identiques séparés par un trait de coupe.</p>
+  <div class="cartes" id="infos"></div>
+
+  <div class="feuille" id="apercu" aria-label="Aperçu du PDF"></div>
+  <p class="legende">Aperçu fidèle du PDF généré (le QR code pointe vers le lien du formulaire).</p>
 </div>
 
 <script>
@@ -3075,13 +3093,13 @@ function enregistrementCourant() {
 function majSelecteur() {
   const sel = $("choixLigne");
   const source = lignesSource();
-  if (source.length <= 1) { sel.classList.add("cache"); return; }
+  if (source.length <= 1) { $("blocChoix").classList.add("cache"); return; }
   const courant = enregistrementCourant();
   sel.innerHTML = source.map(r => {
     const d = donneesDe(r);
     return `<option value="${r.id}" ${courant && r.id === courant.id ? "selected" : ""}>${esc([d.ecole, d.commune].filter(Boolean).join(" – ") || "Ligne " + r.id)}</option>`;
   }).join("");
-  sel.classList.remove("cache");
+  $("blocChoix").classList.remove("cache");
 }
 
 function rendreTout() {
@@ -3112,8 +3130,9 @@ function rendreTout() {
   if (d.url && !/^https?:\/\//i.test(d.url)) msgs.push(["warn", "Le lien de partage ne commence pas par http:// ou https:// : vérifiez-le, le QR code risque de ne pas fonctionner."]);
 
   $("infos").innerHTML = [
-    ["École", d.ecole], ["Commune", d.commune], ["Date de clôture", d.date], ["Lien du formulaire", d.url],
-  ].map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${v ? "" : "vide"}">${v ? esc(v) : "non renseigné"}</dd>`).join("");
+    ["Nom de l'école", d.ecole], ["Commune", d.commune],
+    ["Date de clôture de l'évaluation", d.date], ["Lien de partage du formulaire", d.url],
+  ].map(([k, v]) => `<div class="carte"><div class="lib">${esc(k)}</div><div class="val ${v ? "" : "vide"}">${v ? esc(v) : "non renseigné"}</div></div>`).join("");
 
   let ops = null;
   try { ops = construireMiseEnPage(d); }
@@ -3149,6 +3168,8 @@ $("btnOuvrir").addEventListener("click", () => {
   try { const doc = genererDoc(); if (doc) window.open(doc.output("bloburl"), "_blank"); }
   catch (e) { afficherMessages([["err", "Erreur lors de la génération du PDF : " + e.message]]); }
 });
+
+$("btnActualiser").addEventListener("click", () => actualiser(true));
 
 $("choixLigne").addEventListener("change", e => { idChoisi = Number(e.target.value); rendreTout(); });
 
