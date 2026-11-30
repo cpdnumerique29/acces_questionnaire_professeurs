@@ -2746,12 +2746,16 @@ const NOIR = [0, 0, 0];
 const URL_COLOR = [34, 30, 31];
 const ASCENT = { Montserrat: 0.968, Marianne: 0.75 };   // pour convertir "haut de ligne" -> ligne de base
 
-/* Champs de la table « INFORMATIONS SUR L'ÉCOLE » */
+/* Table source : le widget la lit directement, quelle que soit la page où il est placé */
+const TABLE_ID = "INFORMATIONS_SUR_L_ECOLE";
+
+/* Champs de la table « INFORMATIONS SUR L'ÉCOLE » : identifiant attendu + reconnaissance souple.
+   (les noms de colonnes sont comparés sans accents, sans casse, sans "_") */
 const CHAMPS = {
-  ECOLE:        { titre: "Nom de l'école",                 colonnes: ["NOM_DE_L_ECOLE", "NOM_DE_L_ÉCOLE"] },
-  COMMUNE:      { titre: "Commune",                        colonnes: ["COMMUNE"] },
-  DATE_CLOTURE: { titre: "Date de clôture de l'évaluation", colonnes: ["DATE_CLOTURE_DE_L_EVALUATION", "DATE_CLOTURE_DE_L_ÉVALUATION"] },
-  URL:          { titre: "Lien de partage du formulaire",  colonnes: ["LIEN_DE_PARTAGE_DU_FORMULAIRE", "LIEN__DE_PARTAGE_DU_FORMULAIRE"] },
+  ECOLE:        { titre: "Nom de l'école",                  attendu: "NOM_DE_L_ECOLE",                reconnu: k => /^NOM.*ECOLE/.test(k) },
+  COMMUNE:      { titre: "Commune",                         attendu: "COMMUNE",                       reconnu: k => /^COMMUNE/.test(k) },
+  DATE_CLOTURE: { titre: "Date de clôture de l'évaluation", attendu: "DATE_CLOTURE_DE_L_EVALUATION",  reconnu: k => /^DATECLOTURE/.test(k) || (k.includes("DATE") && k.includes("CLOTURE")) },
+  URL:          { titre: "Lien de partage du formulaire",   attendu: "LIEN_DE_PARTAGE_DU_FORMULAIRE", reconnu: k => /^LIENDEPARTAGE/.test(k) || (k.includes("LIEN") && k.includes("FORMULAIRE")) },
 };
 
 /* ------------------------------------------------------------------ */
@@ -2999,25 +3003,42 @@ function rendreSVG(ops) {
 /* ------------------------------------------------------------------ */
 /* Lecture des données Grist                                            */
 /* ------------------------------------------------------------------ */
-let enregistrements = [];
-let mappings = null;
-let idCurseur = null;
+let enregistrements = [];      // lignes de la table INFORMATIONS_SUR_L_ECOLE
+let enregistrementsLies = [];  // lignes de la table liée au widget (secours uniquement)
+let erreurTable = null;
 let idChoisi = null;
 let derniereDonnee = null;
+let signature = "";
 
-function trouverCle(rec, candidats) {
+const normaliser = k => String(k).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+
+function trouverCle(rec, nom) {
   const cles = Object.keys(rec);
-  for (const c of candidats) {
-    const trouve = cles.find(k => k.toUpperCase() === c.toUpperCase());
-    if (trouve) return trouve;
-  }
-  return null;
+  const attendu = normaliser(CHAMPS[nom].attendu);
+  return cles.find(k => normaliser(k) === attendu) || cles.find(k => CHAMPS[nom].reconnu(normaliser(k))) || null;
 }
 
 function lireChamp(rec, nom) {
-  let cle = mappings && mappings[nom] ? mappings[nom] : null;
-  if (!cle || !(cle in rec)) cle = trouverCle(rec, CHAMPS[nom].colonnes);
+  const cle = trouverCle(rec, nom);
   return cle ? rec[cle] : undefined;
+}
+
+/* Lecture directe de la table (format colonnes -> lignes) */
+async function chargerTable() {
+  try {
+    const t = await grist.docApi.fetchTable(TABLE_ID);
+    const n = (t.id || []).length, recs = [];
+    for (let i = 0; i < n; i++) {
+      const r = {};
+      for (const k of Object.keys(t)) r[k] = t[k][i];
+      recs.push(r);
+    }
+    erreurTable = null;
+    enregistrements = recs;
+  } catch (e) {
+    erreurTable = (e && e.message) ? e.message : String(e);
+    enregistrements = [];
+  }
 }
 
 function donneesDe(rec) {
@@ -3038,16 +3059,25 @@ function afficherMessages(liste) {
   $("msgs").innerHTML = liste.map(([type, txt]) => `<div class="msg ${type}">${esc(txt)}</div>`).join("");
 }
 
+/* Lignes utilisées : la table INFORMATIONS_SUR_L_ECOLE ; en secours seulement, la table liée au widget
+   si elle contient manifestement les colonnes de l'école (widget placé directement sur cette table). */
+function lignesSource() {
+  if (enregistrements.length) return enregistrements;
+  const liees = enregistrementsLies.filter(r => trouverCle(r, "URL") && (trouverCle(r, "ECOLE") || trouverCle(r, "COMMUNE")));
+  return liees;
+}
+
 function enregistrementCourant() {
-  if (!enregistrements.length) return null;
-  return enregistrements.find(r => r.id === idChoisi) || enregistrements.find(r => r.id === idCurseur) || enregistrements[0];
+  const source = lignesSource();
+  return source.find(r => r.id === idChoisi) || source[0] || null;
 }
 
 function majSelecteur() {
   const sel = $("choixLigne");
-  if (enregistrements.length <= 1) { sel.classList.add("cache"); return; }
+  const source = lignesSource();
+  if (source.length <= 1) { sel.classList.add("cache"); return; }
   const courant = enregistrementCourant();
-  sel.innerHTML = enregistrements.map(r => {
+  sel.innerHTML = source.map(r => {
     const d = donneesDe(r);
     return `<option value="${r.id}" ${courant && r.id === courant.id ? "selected" : ""}>${esc([d.ecole, d.commune].filter(Boolean).join(" – ") || "Ligne " + r.id)}</option>`;
   }).join("");
@@ -3061,7 +3091,9 @@ function rendreTout() {
 
   if (!rec) {
     derniereDonnee = null;
-    afficherMessages([["warn", "Aucune ligne dans la table « INFORMATIONS SUR L'ÉCOLE ». Dans la configuration du widget, choisissez cette table comme source de données (accès « Lire la table »), puis renseignez la page « INFORMATIONS SUR L'ÉCOLE »."]]);
+    afficherMessages(erreurTable
+      ? [["err", "Impossible de lire la table « " + TABLE_ID + " » : " + erreurTable + ". Vérifiez que le widget a l'accès complet au document (panneau de droite > Niveau d'accès : « Accès complet ») et que l'identifiant de la table est bien « " + TABLE_ID + " »."]]
+      : [["warn", "La table « INFORMATIONS SUR L'ÉCOLE » ne contient aucune ligne. Renseignez d'abord la page « INFORMATIONS SUR L'ÉCOLE »."]]);
     $("infos").innerHTML = ""; $("apercu").innerHTML = ""; btnT.disabled = btnO.disabled = true;
     return;
   }
@@ -3074,7 +3106,9 @@ function rendreTout() {
   if (!d.commune) manque.push("Commune");
   if (!d.date) manque.push("Date de clôture de l'évaluation");
   if (!d.url) manque.push("Lien de partage du formulaire");
-  if (manque.length) msgs.push(["warn", "Information(s) non renseignée(s) dans « INFORMATIONS SUR L'ÉCOLE » : " + manque.join(", ") + "."]);
+  const introuvables = Object.keys(CHAMPS).filter(n => !trouverCle(rec, n)).map(n => CHAMPS[n].titre);
+  if (introuvables.length) msgs.push(["err", "Colonne(s) introuvable(s) dans la table « " + TABLE_ID + " » : " + introuvables.join(", ") + ". Colonnes disponibles : " + Object.keys(rec).filter(k => k !== "id" && k !== "manualSort").join(", ") + "."]);
+  if (manque.length && !introuvables.length) msgs.push(["warn", "Information(s) non renseignée(s) dans « INFORMATIONS SUR L'ÉCOLE » : " + manque.join(", ") + "."]);
   if (d.url && !/^https?:\/\//i.test(d.url)) msgs.push(["warn", "Le lien de partage ne commence pas par http:// ou https:// : vérifiez-le, le QR code risque de ne pas fonctionner."]);
 
   $("infos").innerHTML = [
@@ -3119,27 +3153,27 @@ $("btnOuvrir").addEventListener("click", () => {
 $("choixLigne").addEventListener("change", e => { idChoisi = Number(e.target.value); rendreTout(); });
 
 /* Expose pour les tests automatisés */
-window.__widget = { genererDoc, construireMiseEnPage, formaterDate, donneesDe, setDonnees: (recs, map) => { enregistrements = recs; mappings = map || null; rendreTout(); } };
+window.__widget = { genererDoc, construireMiseEnPage, formaterDate, donneesDe, setDonnees: (recs) => { enregistrements = recs; rendreTout(); } };
 
 /* ------------------------------------------------------------------ */
 /* Démarrage                                                            */
 /* ------------------------------------------------------------------ */
+async function actualiser(force) {
+  await chargerTable();
+  const sig = JSON.stringify([enregistrements, erreurTable, enregistrementsLies.length]);
+  if (force || sig !== signature) { signature = sig; rendreTout(); }
+}
+
 (async function demarrer() {
   try { await chargerPolicesAperçu(); } catch (e) { console.warn("Polices d'aperçu non chargées", e); }
   if (typeof grist === "undefined") { afficherMessages([["err", "L'API Grist n'a pas pu être chargée : ce widget doit être exécuté dans Grist."]]); return; }
 
-  grist.ready({
-    requiredAccess: "read table",
-    columns: [
-      { name: "ECOLE",        title: CHAMPS.ECOLE.titre,        optional: true, type: "Text,Choice", description: "Colonne NOM DE L'ÉCOLE" },
-      { name: "COMMUNE",      title: CHAMPS.COMMUNE.titre,      optional: true, type: "Text,Choice", description: "Colonne COMMUNE" },
-      { name: "DATE_CLOTURE", title: CHAMPS.DATE_CLOTURE.titre, optional: true, type: "Date,DateTime,Text", description: "Colonne DATE CLOTURE DE L'ÉVALUATION" },
-      { name: "URL",          title: CHAMPS.URL.titre,          optional: true, type: "Text", description: "Colonne LIEN DE PARTAGE DU FORMULAIRE" },
-    ],
-  });
-  grist.onRecords((recs, map) => { enregistrements = recs || []; mappings = map || null; rendreTout(); });
-  grist.onRecord(rec => { idCurseur = rec ? rec.id : null; if (idChoisi === null) rendreTout(); });
-  rendreTout();
+  // Accès complet : nécessaire pour lire la table INFORMATIONS_SUR_L_ECOLE depuis une autre page
+  grist.ready({ requiredAccess: "full" });
+  grist.onRecords(recs => { enregistrementsLies = recs || []; });
+  await actualiser(true);
+  setInterval(() => actualiser(false), 4000);              // reprend les modifications faites dans Grist
+  window.addEventListener("focus", () => actualiser(false));
 })();
 </script>
 </body>
